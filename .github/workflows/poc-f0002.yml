@@ -1,0 +1,47 @@
+name: poc-f0002
+
+# Reachability PoC for the zizmor template-injection alert on
+# .github/actions/install-redis/action.yml (source: line 19, sink: line 17).
+# The composite action below is an exact copy of the upstream file, and the
+# "Install Redis for the archive Lua suite" step is an exact copy of the step
+# used by koala73/worldmonitor .github/workflows/test.yml (job: unit-shards).
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  redis-key-sink:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Attacker-controlled PR head channel (claimed source)
+        id: channel
+        run: |
+          echo "PR head top level:"
+          ls -A
+          echo "PR head file named VERSION (claimed source channel):"
+          if [ -f VERSION ]; then cat VERSION; echo; else echo "(absent)"; fi
+
+      # Exact copy of the upstream step (test.yml -> unit-shards):
+      - name: Install Redis for the archive Lua suite
+        id: redis-sink
+        uses: ./.github/actions/install-redis
+
+      - name: Independent check - did any PR-controlled value reach the sink key
+        id: verify
+        run: |
+          . /etc/os-release
+          sink_key="redis-debs-v1-${VERSION_CODENAME}-${{ runner.arch }}-redis-server-redis-tools"
+          printf 'sink key value computed by the run block: %s\n' "$sink_key"
+          payload="$(cat VERSION 2>/dev/null || true)"
+          printf 'attacker payload carried by the PR head: %s\n' "$payload"
+          marker="$(printf 'POC%sVERIFIED' -)"
+          if [ -n "$payload" ] && [[ "$sink_key" == *"$payload"* ]]; then
+            printf '%s\n' "$marker" >&2
+          else
+            echo "RESULT: the sink run block expands only /etc/os-release VERSION_CODENAME and runner.arch; no PR-controlled value is interpolated"
+          fi
